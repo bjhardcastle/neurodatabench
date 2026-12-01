@@ -71,10 +71,10 @@ def submit_answers(context: neurodatabench.RunContext) -> None:
         match question.id:
             case "multisession_trials_hit_rate":
                 answer = _multisession_trials_hit_rate(_get_trials_table(context.benchmark.data_sources[_SOURCE_TYPE]))
-            case "max_speed_stimulus":
-                answer = _max_speed_stimulus(context.benchmark.data_sources[_SOURCE_TYPE][0])
-            case "multisession_lick_rate_average":
-                answer = _multisession_lick_rate_average(context.benchmark.data_sources[_SOURCE_TYPE])
+            case "max_running_speed":
+                answer = _max_running_speed(context.benchmark.data_sources[_SOURCE_TYPE][0])
+            case "multisession_mean_total_reward_volume":
+                answer = _multisession_mean_total_reward_volume(context.benchmark.data_sources[_SOURCE_TYPE])
             case "change_detection_large_array":
                 answer = _change_detection_large_array(context.benchmark.data_sources[_SOURCE_TYPE][0])
             case _:
@@ -100,66 +100,31 @@ def _multisession_trials_hit_rate(trials: pl.LazyFrame) -> float:
     return float(hit_only.height / all_hit.height)
 
 
-def _max_speed_stimulus(nwb_path: str) -> str:
-    """Stimulus with the highest mean running speed in the first session."""
-    stim = (
-        lazynwb.scan_nwb(nwb_path, "/intervals/stimulus_presentations")
-        .select("image_name", "start_time", "stop_time")
-        .collect()
-    )
+def _max_running_speed(nwb_path: str) -> float:
+    """Maximum running speed in the first session."""
     speed = (
         lazynwb.scan_nwb(nwb_path, "/processing/running/speed")
-        .select("data", "timestamps")
+        .select(pl.col("data").max())
         .collect()
     )
-    # Assign each speed sample to the presentation whose start_time most
-    # recently precedes it, then keep only samples inside the presentation.
-    samples = (
-        speed
-        .sort("timestamps")
-        .join_asof(
-            stim.sort("start_time"),
-            left_on="timestamps",
-            right_on="start_time",
-            strategy="backward",
-        )
-        .filter(pl.col("timestamps") < pl.col("stop_time"))
-    )
-    return str(
-        samples
-        .group_by("image_name")
-        .agg(pl.col("data").mean().alias("mean_speed"))
-        .sort("mean_speed", descending=True)
-        .head(1)["image_name"]
-        .item()
-    )
+    return float(speed["data"][0])
 
 
-def _multisession_lick_rate_average(nwb_paths: list[str]) -> float:
-    """Highest per-session mean lick rate (licks / second) across sessions."""
+def _multisession_mean_total_reward_volume(nwb_paths: list[str]) -> float:
+    """Average across sessions of each session's total `events/events` reward_volume."""
     events = lazynwb.scan_nwb(
         nwb_paths,
         "/events/events",
         disable_progress=True,
     )
-    rates = (
+    totals = (
         events
-        .select(
-            lazynwb.NWB_PATH_COLUMN_NAME,
-            "event_type",
-            "timestamp",
-        )
+        .select(lazynwb.NWB_PATH_COLUMN_NAME, "reward_volume")
         .group_by(lazynwb.NWB_PATH_COLUMN_NAME)
-        .agg(
-            (
-                pl.col("event_type").eq("lick").sum()
-                / (pl.col("timestamp").max() - pl.col("timestamp").min())
-            ).alias("lick_rate_hz")
-        )
-        .sort("lick_rate_hz", descending=True)
+        .agg(pl.col("reward_volume").fill_nan(None).sum().alias("total_reward_volume"))
         .collect()
     )
-    return float(rates["lick_rate_hz"][0])
+    return float(totals["total_reward_volume"].mean())
 
 
 def _change_detection_large_array(nwb_path: str) -> float:

@@ -17,14 +17,14 @@
       "answer": 0.11452810180275716
     },
     {
-      "id": "max_speed_stimulus",
-      "text": "In the first session, use the stimulus in the `intervals/stimulus_presentations`, which stimulus had the highest mean running speed (cm/s)?",
-      "answer": "gratings_0"
+      "id": "max_running_speed",
+      "text": "In the first session, what was the maximum running speed (cm/s)?",
+      "answer": 87.85020217605451
     },
     {
-      "id": "multisession_lick_rate_average",
-      "text": "Using the `events/events` table, find the average lick rate for each session. What was the highest average lick-rate among all sessions?",
-      "answer": 0.48366063694213346
+      "id": "multisession_mean_total_reward_volume",
+      "text": "Using the `events/events` table, find the total reward volume for each session. What was the average total reward volume across all sessions?",
+      "answer": 0.6068
     },
     {
       "id": "change_detection_large_array",
