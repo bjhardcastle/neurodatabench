@@ -70,10 +70,10 @@ def submit_answers(context: neurodatabench.RunContext) -> None:
         match question.id:
             case "multisession_trials_hit_rate":
                 answer = _multisession_trials_hit_rate(context.benchmark.data_sources[_SOURCE_TYPE])
-            case "max_speed_stimulus":
-                answer = _max_speed_stimulus(context.benchmark.data_sources[_SOURCE_TYPE][0])
-            case "multisession_lick_rate_average":
-                answer = _multisession_lick_rate_average(context.benchmark.data_sources[_SOURCE_TYPE])
+            case "max_running_speed":
+                answer = _max_running_speed(context.benchmark.data_sources[_SOURCE_TYPE][0])
+            case "multisession_mean_total_reward_volume":
+                answer = _multisession_mean_total_reward_volume(context.benchmark.data_sources[_SOURCE_TYPE])
             case "change_detection_large_array":
                 answer = _change_detection_large_array(context.benchmark.data_sources[_SOURCE_TYPE][0])
             case _:
@@ -95,58 +95,24 @@ def _multisession_trials_hit_rate(data_sources: list[str]) -> float:
     return float(total_hits / total_trials)
 
 
-def _max_speed_stimulus(first_session_path: str) -> str:
-    """Stimulus with the highest mean running speed in the first session."""
+def _max_running_speed(first_session_path: str) -> float:
+    """Maximum running speed in the first session."""
     store = _open_store(first_session_path)
-    stim = store["intervals"]["stimulus_presentations"]
-    image_name = np.asarray(stim["image_name"][:])
-    start_time = np.asarray(stim["start_time"][:], dtype=np.float64)
-    stop_time = np.asarray(stim["stop_time"][:], dtype=np.float64)
-
-    speed_group = store["processing"]["running"]["speed"]
-    speed_data = np.asarray(speed_group["data"][:], dtype=np.float64)
-    speed_ts = np.asarray(speed_group["timestamps"][:], dtype=np.float64)
-
-    # Assign each speed sample to the presentation whose start_time most
-    # recently precedes it (asof match), then keep only samples that also lie
-    # before that presentation's stop_time.
-    order = np.argsort(start_time)
-    sorted_starts = start_time[order]
-    sorted_stops = stop_time[order]
-    sorted_labels = image_name[order]
-
-    candidate = np.searchsorted(sorted_starts, speed_ts, side="right") - 1
-    within = candidate >= 0
-    clipped = np.where(within, candidate, 0)
-    within &= speed_ts <= sorted_stops[clipped]
-
-    matched_labels = sorted_labels[clipped]
-
-    best_label = ""
-    best_mean = -np.inf
-    for label in np.unique(matched_labels[within]):
-        mask = within & (matched_labels == label)
-        mean_speed = float(speed_data[mask].mean())
-        if mean_speed > best_mean:
-            best_mean = mean_speed
-            best_label = str(label)
-    return best_label
+    speed_data = np.asarray(
+        store["processing"]["running"]["speed"]["data"][:], dtype=np.float64
+    )
+    return float(np.nanmax(speed_data))
 
 
-def _multisession_lick_rate_average(data_sources: list[str]) -> float:
-    """Highest per-session mean lick rate (licks / second) across sessions."""
-    best_rate = -np.inf
+def _multisession_mean_total_reward_volume(data_sources: list[str]) -> float:
+    """Average across sessions of each session's total `events/events` reward_volume."""
+    session_totals: list[float] = []
     for nwb_path in data_sources:
         events = _open_store(nwb_path)["events"]["events"]
-        event_type = _string_array(events["event_type"][:])
-        timestamps = np.asarray(events["timestamp"][:], dtype=np.float64)
-        n_licks = int(np.count_nonzero(event_type == "lick"))
-        duration = float(timestamps.max() - timestamps.min())
-
-        rate = n_licks / duration
-        best_rate = max(best_rate, rate)
-            
-    return float(best_rate)
+        reward_volume = np.asarray(events["reward_volume"][:], dtype=np.float64)
+        session_totals.append(float(np.nansum(reward_volume)))
+        logger.debug("Session total reward_volume: %s", session_totals[-1])
+    return float(np.mean(session_totals))
 
 
 def _change_detection_large_array(first_session_path: str) -> float:
@@ -159,18 +125,6 @@ def _change_detection_large_array(first_session_path: str) -> float:
         dtype=np.float64,
     )
     return float(np.mean(data, dtype=np.float64))
-
-
-def _string_array(values: Any) -> np.ndarray:
-    """Convert a table column to a NumPy string array."""
-    raw_values = np.asarray(values)
-    return np.asarray(
-        [
-            value.decode("utf-8") if isinstance(value, bytes) else str(value)
-            for value in raw_values
-        ],
-        dtype=str,
-    )
 #endregion
 
 
