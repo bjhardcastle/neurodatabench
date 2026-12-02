@@ -55,7 +55,7 @@ class Settings(pydantic_settings.BaseSettings):
     )
 
     benchmark: Literal["change_detection_nwb_v0"] = "change_detection_nwb_v0"
-    object_store_backend: Literal["obstore", "s3fs"] = "obstore"
+    object_store_backend: Literal["obstore"] = "obstore"
     implementation_id: str = "virtualizarr"
     aws_region: str = "us-west-2"
 
